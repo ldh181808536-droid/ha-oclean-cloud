@@ -1,0 +1,41 @@
+{
+  "domain": "oclean_cloud",
+  "name": "Oclean Cloud",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Oclean account login",
+        "description": "Sign in with the phone number and password used in the Oclean app",
+        "data": {
+          "phone": "Phone number",
+          "password": "Password"
+        }
+      },
+      "device": {
+        "title": "Select your brush",
+        "description": "Each group maps to one toothbrush. Choose the group holding your X Pro 20.",
+        "data": {
+          "group_id": "Group"
+        }
+      }
+    },
+    "error": {
+      "auth_failed": "Invalid phone number or password",
+      "cannot_connect": "Cannot reach the Oclean cloud",
+      "no_device": "No brush records found for this group yet"
+    },
+    "abort": {
+      "already_configured": "This brush is already configured"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Oclean options",
+        "data": {
+          "scan_interval": "Polling interval (seconds)"
+        }
+      }
+    }
+  }
+}
