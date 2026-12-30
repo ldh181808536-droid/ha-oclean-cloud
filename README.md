@@ -1,0 +1,62 @@
+# Oclean Cloud for Home Assistant
+
+把欧可林（Oclean）电动牙刷接入 Home Assistant。走**官方云端 API**，不依赖蓝牙网关，
+适合 X Pro 20（`OCLEANX20`，Wi-Fi + 蓝牙）等会通过 Wi-Fi 自动上传刷牙记录的型号。
+
+## 功能
+
+- 最近一次刷牙时间 / 评分 / 时长 / 清洁度
+- 今日刷牙次数、今日刷牙总时长、今天是否已刷牙
+- 近 7 日均分与每日趋势（来自欧可林家庭空间）
+- 刷头已用天数、使用次数、剩余天数、是否该更换
+- 每次产生新刷牙记录时触发事件 `oclean_cloud_brush_record`，可直接用于自动化推送
+
+## 安装
+
+### 方式一：HACS 自定义仓库（推荐）
+
+1. HACS → 右上角菜单 → 自定义仓库
+2. 仓库地址：`https://github.com/ldh181808536-droid/ha-oclean-cloud`，类别选“集成”
+3. 搜索 Oclean Cloud 并下载，然后重启 Home Assistant
+
+### 方式二：手动
+
+把 `custom_components/oclean_cloud` 整个目录复制到 HA 的 `/config/custom_components/` 下，重启。
+
+## 配置
+
+设置 → 设备与服务 → 添加集成 → 搜索 “Oclean Cloud”：
+
+1. 输入 Oclean App 的登录手机号和密码（只保存在本地 HA 的配置条目里）
+2. 从下拉列表里选择你的牙刷所在的分组（分组即欧可林家庭空间中的成员/设备槽位，
+   括号里显示 7 日均分，便于辨认）
+
+选项里可以调整轮询间隔（默认 300 秒，最小 60 秒）。
+
+## 数据来源与限制
+
+- 云端只保存**刷牙记录**类数据：评分、时长、清洁度、四区段时长、压力分布等。
+- 电量、当前工作模式、实时状态属于蓝牙本地特征值，云端不提供，因此本集成不包含这些实体；
+  如需电量/实时模式，请另行使用蓝牙（HA 需要蓝牙适配器或 ESPHome 蓝牙代理）。
+- Access Token 失效（业务码 4003）时会自动刷新，刷新失败会用保存的账号密码重新登录。
+
+## 事件
+
+```yaml
+trigger:
+  - platform: event
+    event_type: oclean_cloud_brush_record
+action:
+  - service: persistent_notification.create
+    data:
+      title: 刷牙完成
+      message: >
+        {{ trigger.event.data.device_name }}
+        评分 {{ trigger.event.data.score }}
+        时长 {{ trigger.event.data.duration_min }} 分钟
+```
+
+## 免责声明
+
+本项目使用欧可林 App 的私有接口，非官方支持；接口如有变更可能失效。
+请仅用于自己账号下的设备。
