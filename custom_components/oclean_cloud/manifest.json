@@ -1,0 +1,11 @@
+{
+  "domain": "oclean_cloud",
+  "name": "Oclean Cloud",
+  "codeowners": ["@ldh181808536-droid"],
+  "config_flow": true,
+  "documentation": "https://github.com/ldh181808536-droid/ha-oclean-cloud",
+  "issue_tracker": "https://github.com/ldh181808536-droid/ha-oclean-cloud/issues",
+  "iot_class": "cloud_polling",
+  "requirements": [],
+  "version": "1.0.0"
+}
