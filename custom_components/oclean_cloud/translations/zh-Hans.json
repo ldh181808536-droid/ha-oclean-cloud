@@ -1,0 +1,41 @@
+{
+  "domain": "oclean_cloud",
+  "name": "Oclean Cloud",
+  "config": {
+    "step": {
+      "user": {
+        "title": "欧可林账号登录",
+        "description": "使用 Oclean App 的手机号与密码登录（密码只保存在本地 Home Assistant 配置中）",
+        "data": {
+          "phone": "手机号",
+          "password": "密码"
+        }
+      },
+      "device": {
+        "title": "选择要接入的牙刷",
+        "description": "每个分组对应一台牙刷，请选择你的 X Pro 20 所在的分组",
+        "data": {
+          "group_id": "分组"
+        }
+      }
+    },
+    "error": {
+      "auth_failed": "账号或密码不正确",
+      "cannot_connect": "无法连接欧可林云端，请稍后重试",
+      "no_device": "该分组下没有找到刷牙记录，请先在 App 同步一次刷牙数据"
+    },
+    "abort": {
+      "already_configured": "该牙刷已经接入"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Oclean 选项",
+        "data": {
+          "scan_interval": "轮询间隔（秒）"
+        }
+      }
+    }
+  }
+}
