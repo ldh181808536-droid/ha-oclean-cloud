@@ -53,7 +53,9 @@ class OcleanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             hass,
             _LOGGER,
             name=DOMAIN,
-            update_interval=timedelta(seconds=DEFAULT_SCAN_INTERVAL),
+            update_interval=timedelta(
+                seconds=int(entry.options.get("scan_interval", DEFAULT_SCAN_INTERVAL))
+            ),
         )
 
     async def _persist_tokens(self) -> None:
