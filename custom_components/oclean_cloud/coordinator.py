@@ -39,6 +39,38 @@ def parse_record_date(value: str | None) -> datetime | None:
     return None
 
 
+def parse_time12(value: str | None) -> dict[str, Any]:
+    """Split the ``time12`` field into per-zone dwell time and coverage share.
+
+    ``time12`` is a ``#`` separated list holding the seconds spent on each brush
+    zone (the values add up to ``timeLong``). X Pro 20 records 12 zones.
+    """
+    if not value:
+        return {}
+    raw = [item for item in str(value).split("#") if item.strip() != ""]
+    try:
+        seconds = [max(int(float(item)), 0) for item in raw]
+    except (TypeError, ValueError):
+        return {}
+    while len(seconds) > 12 and seconds[0] == 0:
+        seconds = seconds[1:]
+    if not seconds:
+        return {}
+    total = sum(seconds)
+    shares = [round(s * 100 / total) if total else 0 for s in seconds]
+    covered = sum(1 for s in seconds if s > 0)
+    missed = [i + 1 for i, s in enumerate(seconds) if s == 0]
+    return {
+        "zones": seconds,
+        "zone_shares": shares,
+        "zone_total": len(seconds),
+        "zone_covered": covered,
+        "zone_missed": missed,
+        "zone_seconds_text": "/".join(str(s) for s in seconds),
+        "zone_share_text": "/".join(f"{s}%" for s in shares),
+    }
+
+
 class OcleanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Poll the Oclean cloud for brush statistics."""
 
@@ -135,20 +167,19 @@ class OcleanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 rid = str(record.get("id") or "")
                 if rid and rid not in self._seen_ids:
                     _LOGGER.info("New Oclean brush record: %s", record.get("date"))
-                    self.hass.bus.async_fire(
-                        EVENT_BRUSH_RECORD,
-                        {
-                            "entry_id": self.entry.entry_id,
-                            "device_name": record.get("deviceName"),
-                            "device_mac": record.get("deviceMac"),
-                            "date": record.get("date"),
-                            "score": record.get("score"),
-                            "clean": record.get("clean"),
-                            "duration_min": round(float(record.get("timeLong") or 0) / 60, 1),
-                            "amorpm": record.get("amorpm"),
-                            "time12": record.get("time12"),
-                        },
-                    )
+                    payload: dict[str, Any] = {
+                        "entry_id": self.entry.entry_id,
+                        "device_name": record.get("deviceName"),
+                        "device_mac": record.get("deviceMac"),
+                        "date": record.get("date"),
+                        "score": record.get("score"),
+                        "clean": record.get("clean"),
+                        "duration_min": round(float(record.get("timeLong") or 0) / 60, 1),
+                        "amorpm": record.get("amorpm"),
+                        "time12": record.get("time12"),
+                    }
+                    payload.update(parse_time12(record.get("time12")))
+                    self.hass.bus.async_fire(EVENT_BRUSH_RECORD, payload)
         for record in records:
             rid = str(record.get("id") or "")
             if rid:
