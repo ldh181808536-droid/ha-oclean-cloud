@@ -10,7 +10,6 @@ import voluptuous as vol
 
 from homeassistant.config_entries import ConfigFlow, OptionsFlow, ConfigEntry
 from homeassistant.core import callback
-from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import OcleanApi, OcleanApiError, OcleanAuthError
@@ -46,7 +45,7 @@ class OcleanCloudConfigFlow(ConfigFlow, domain=DOMAIN):
         self._refresh_token: str | None = None
         self._groups: dict[str, dict[str, Any]] = {}
 
-    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+    async def async_step_user(self, user_input: dict[str, Any] | None = None):
         errors: dict[str, str] = {}
         if user_input is not None:
             api = OcleanApi(
@@ -88,7 +87,7 @@ class OcleanCloudConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="user", data_schema=STEP_USER_SCHEMA, errors=errors
         )
 
-    async def async_step_device(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+    async def async_step_device(self, user_input: dict[str, Any] | None = None):
         """Let the user pick which group (i.e. which brush) to track."""
         errors: dict[str, str] = {}
         if user_input is not None:
@@ -143,16 +142,13 @@ class OcleanCloudConfigFlow(ConfigFlow, domain=DOMAIN):
     @staticmethod
     @callback
     def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
-        return OcleanOptionsFlow(config_entry)
+        return OcleanOptionsFlow()
 
 
 class OcleanOptionsFlow(OptionsFlow):
     """Options: polling interval."""
 
-    def __init__(self, config_entry: ConfigEntry) -> None:
-        self.config_entry = config_entry
-
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+    async def async_step_init(self, user_input: dict[str, Any] | None = None):
         if user_input is not None:
             return self.async_create_entry(title="", data=user_input)
         schema = vol.Schema(
