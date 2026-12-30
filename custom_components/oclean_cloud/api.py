@@ -125,26 +125,48 @@ class OcleanApi:
             if not self.access_token:
                 raise OcleanAuthError("登录失败: 未返回 accessToken")
 
+    async def _raw_get(self, path: str, bearer: str | None = None) -> dict[str, Any]:
+        url = BASE_URL + path
+        headers = self._headers(auth=False)
+        if bearer:
+            headers["Authorization"] = f"Bearer {bearer}"
+        try:
+            async with self._session.get(
+                url, headers=headers, timeout=aiohttp.ClientTimeout(total=25)
+            ) as resp:
+                body = await resp.text()
+                status = resp.status
+        except asyncio.TimeoutError as err:
+            raise OcleanApiError(f"Timeout calling {path}") from err
+        except aiohttp.ClientError as err:
+            raise OcleanApiError(f"Network error calling {path}: {err}") from err
+        if status >= 400:
+            raise OcleanApiError(f"HTTP {status} on {path}: {body[:200]}")
+        try:
+            return json.loads(body)
+        except ValueError as err:
+            raise OcleanApiError(f"Invalid JSON from {path}: {body[:200]}") from err
+
     async def async_refresh_token(self) -> None:
-        """Refresh the access token, falling back to a fresh login."""
+        """Refresh the access token, falling back to a fresh login.
+
+        The Oclean cloud exposes RefreshAccessToken as a GET endpoint that
+        expects the refresh token in the Authorization header.
+        """
         async with self._lock:
             if self.refresh_token:
-                for payload in (
-                    {"refreshToken": self.refresh_token},
-                    {"RefreshToken": self.refresh_token},
-                    {"token": self.refresh_token},
-                ):
-                    try:
-                        data = await self._raw_post(API_REFRESH, payload, auth=False)
-                    except OcleanApiError:
-                        continue
-                    if data.get("state"):
-                        jwt = (data.get("data") or {}).get("jwt") or data.get("data") or {}
-                        token = jwt.get("accessToken") or jwt.get("token")
-                        if token:
-                            self.access_token = token
-                            self.refresh_token = jwt.get("refreshToken") or self.refresh_token
-                            return
+                try:
+                    data = await self._raw_get(API_REFRESH, bearer=self.refresh_token)
+                except OcleanApiError as err:
+                    _LOGGER.debug("Oclean refresh call failed: %s", err)
+                    data = {}
+                if data.get("state"):
+                    payload = data.get("data") or {}
+                    access = payload.get("accessToken") or payload.get("jwt", {}).get("accessToken")
+                    if access:
+                        self.access_token = access
+                        self.refresh_token = payload.get("refreshToken") or self.refresh_token
+                        return
             # fallback: full login with stored credentials
             self.refresh_token = None
             data = await self._raw_post(
