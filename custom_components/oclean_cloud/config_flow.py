@@ -15,12 +15,14 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .api import OcleanApi, OcleanApiError, OcleanAuthError
 from .const import (
     CONF_AUTO_CHECK_IN,
+    CONF_AUTO_CLAIM_TASKS,
     CONF_DEVICE_MAC,
     CONF_DEVICE_NAME,
     CONF_GROUP_ID,
     CONF_PASSWORD,
     CONF_PHONE,
     DEFAULT_AUTO_CHECK_IN,
+    DEFAULT_AUTO_CLAIM_TASKS,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
 )
@@ -165,6 +167,12 @@ class OcleanOptionsFlow(OptionsFlow):
                     CONF_AUTO_CHECK_IN,
                     default=self.config_entry.options.get(
                         CONF_AUTO_CHECK_IN, DEFAULT_AUTO_CHECK_IN
+                    ),
+                ): bool,
+                vol.Optional(
+                    CONF_AUTO_CLAIM_TASKS,
+                    default=self.config_entry.options.get(
+                        CONF_AUTO_CLAIM_TASKS, DEFAULT_AUTO_CLAIM_TASKS
                     ),
                 ): bool,
             }

@@ -34,7 +34,8 @@
         "title": "Oclean 选项",
         "data": {
           "scan_interval": "轮询间隔（秒）",
-          "auto_check_in": "每日自动签到"
+          "auto_check_in": "每日自动签到",
+          "auto_claim_tasks": "自动领取积分任务"
         }
       }
     }

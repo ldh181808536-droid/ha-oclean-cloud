@@ -47,6 +47,19 @@ BINARY_SENSORS: tuple[OcleanBinaryDescription, ...] = (
         icon="mdi:calendar-check-outline",
         value_fn=lambda d: bool(d.get("checkin_today")),
     ),
+    OcleanBinaryDescription(
+        key="tasks_claimable_available",
+        name="有可领取积分任务",
+        icon="mdi:gift-open-outline",
+        value_fn=lambda d: int(d.get("tasks_claimable") or 0) > 0,
+    ),
+    OcleanBinaryDescription(
+        key="points_expiring_soon",
+        name="有积分即将过期",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        icon="mdi:clock-alert-outline",
+        value_fn=lambda d: int(d.get("points_expiring_total") or 0) > 0,
+    ),
 )
 
 

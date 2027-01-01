@@ -164,6 +164,38 @@ SENSORS: tuple[OcleanSensorDescription, ...] = (
         icon="mdi:gift-outline",
         value_fn=lambda d: (d.get("checkin_last_result") or {}).get("getPoints"),
     ),
+    OcleanSensorDescription(
+        key="tasks_claimable",
+        translation_key="tasks_claimable",
+        name="可领取任务数",
+        icon="mdi:clipboard-check-outline",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.get("tasks_claimable"),
+    ),
+    OcleanSensorDescription(
+        key="points_expiring",
+        translation_key="points_expiring",
+        name="即将过期积分",
+        icon="mdi:alert-decagram-outline",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.get("points_expiring_total"),
+    ),
+    OcleanSensorDescription(
+        key="points_nearest_expire_time",
+        translation_key="points_nearest_expire_time",
+        name="最近过期时间",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        icon="mdi:clock-alert-outline",
+        value_fn=lambda d: d.get("points_nearest_expire_time"),
+    ),
+    OcleanSensorDescription(
+        key="points_nearest_expire_points",
+        translation_key="points_nearest_expire_points",
+        name="最近过期积分",
+        icon="mdi:star-minus-outline",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.get("points_nearest_expire_points"),
+    ),
 )
 
 
@@ -240,5 +272,23 @@ class OcleanSensor(CoordinatorEntity[OcleanCoordinator], SensorEntity):
                 "checkin_spend_points": data.get("checkin_spend_points"),
                 "cycle_days": data.get("checkin_cycle_days"),
                 "max_days": data.get("checkin_max_days"),
+                "expiring_points": data.get("points_expiring_total"),
+            }
+        if self.entity_description.key == "tasks_claimable":
+            return {
+                "claimable_tasks": data.get("tasks_claimable_list") or [],
+                "tasks": data.get("tasks") or [],
+                "last_claim_time": data.get("task_last_time"),
+                "last_claim_error": data.get("task_last_error"),
+                "last_claim_results": data.get("task_last_results") or [],
+            }
+        if self.entity_description.key == "points_expiring":
+            nearest = data.get("points_nearest_expire_time")
+            return {
+                "items": data.get("points_expiring_items") or [],
+                "total": data.get("points_expiring_total"),
+                "window_days": data.get("points_expiring_days"),
+                "nearest_expire_time": nearest.isoformat() if hasattr(nearest, "isoformat") else nearest,
+                "nearest_expire_points": data.get("points_nearest_expire_points"),
             }
         return None

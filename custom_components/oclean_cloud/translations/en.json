@@ -34,7 +34,8 @@
         "title": "Oclean options",
         "data": {
           "scan_interval": "Polling interval (seconds)",
-          "auto_check_in": "Daily auto check-in"
+          "auto_check_in": "Daily auto check-in",
+          "auto_claim_tasks": "Auto claim task rewards"
         }
       }
     }

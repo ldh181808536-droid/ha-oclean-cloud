@@ -16,6 +16,10 @@ API_WASH_HEAD_INFO = "Romap/v1/UserDeviceContoller/GetWashHeadInfo"
 API_CHECK_INFO = "mall/v1/CheckIn/GetCheckInfo"
 API_CHECK_IN = "mall/v1/CheckIn/CheckIn"
 API_POINT_DETAILS = "mall/v1/Point/GetPointDetails"
+API_BE_DUE_POINTS = "mall/v1/Point/GetBeDuePoints"
+API_TASK_LIST = "Romap/v1/AppTask/GetTaskList"
+API_TASK_CLAIM = "mall/v3/AppTask/GetTaskWords"
+POINTS_EXPIRING_DAYS = 7
 
 CONF_PHONE = "phone"
 CONF_PASSWORD = "password"
@@ -35,6 +39,9 @@ BRUSH_HEAD_LIFE_USES = 180
 
 EVENT_BRUSH_RECORD = "oclean_cloud_brush_record"
 EVENT_CHECK_IN = "oclean_cloud_check_in"
+EVENT_TASK_CLAIM = "oclean_cloud_task_claim"
 
 CONF_AUTO_CHECK_IN = "auto_check_in"
 DEFAULT_AUTO_CHECK_IN = True
+CONF_AUTO_CLAIM_TASKS = "auto_claim_tasks"
+DEFAULT_AUTO_CLAIM_TASKS = True

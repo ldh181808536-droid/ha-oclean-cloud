@@ -12,6 +12,7 @@ from urllib.parse import urlencode
 import aiohttp
 
 from .const import (
+    API_BE_DUE_POINTS,
     API_BRUSH_DATA,
     API_BRUSH_HEAD,
     API_CHECK_INFO,
@@ -20,6 +21,8 @@ from .const import (
     API_LOGIN,
     API_POINT_DETAILS,
     API_REFRESH,
+    API_TASK_CLAIM,
+    API_TASK_LIST,
     API_WASH_HEAD_INFO,
     APP_VERSION,
     BASE_URL,
@@ -251,6 +254,29 @@ class OcleanApi:
     async def async_get_point_details(self) -> dict[str, Any]:
         """积分余额与明细（mall/v1/Point/GetPointDetails）。"""
         return await self._get(API_POINT_DETAILS, {"pageStart": 1, "pageSize": 20})
+
+    async def async_get_be_due_points(self, days: int = 7) -> dict[str, Any]:
+        """即将过期的积分（mall/v1/Point/GetBeDuePoints），App 传 days=7。"""
+        return await self._get(
+            API_BE_DUE_POINTS, {"pageStart": 1, "pageSize": 20, "days": int(days)}
+        )
+
+    async def async_get_task_list(self) -> list[dict[str, Any]]:
+        """积分任务列表（Romap/v1/AppTask/GetTaskList）。
+
+        state: 0=已领取 1=可领取 2=去完成 3=未完成 4=空
+        """
+        data = await self._get(API_TASK_LIST)
+        tasks = data.get("taskList") or []
+        return [t for t in tasks if isinstance(t, dict)]
+
+    async def async_claim_task(self, task_id: str) -> dict[str, Any]:
+        """领取已完成任务的积分奖励。
+
+        App 里点击“领取”实际调用 mall/v3/AppTask/GetTaskWords，body 为 {"taskId": ...}，
+        返回 {"text": "..."}，随后 App 会重新拉取任务列表与积分。
+        """
+        return await self._post(API_TASK_CLAIM, {"taskId": str(task_id)})
 
 
 def window_for_records(days_back: int = 7) -> tuple[date, date]:

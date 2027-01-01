@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -16,15 +17,22 @@ from .const import (
     BRUSH_HEAD_LIFE_DAYS,
     CONF_ACCESS_TOKEN,
     CONF_AUTO_CHECK_IN,
+    CONF_AUTO_CLAIM_TASKS,
     CONF_DEVICE_MAC,
     CONF_GROUP_ID,
     CONF_REFRESH_TOKEN,
     DEFAULT_AUTO_CHECK_IN,
+    DEFAULT_AUTO_CLAIM_TASKS,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     EVENT_BRUSH_RECORD,
     EVENT_CHECK_IN,
+    EVENT_TASK_CLAIM,
+    POINTS_EXPIRING_DAYS,
 )
+
+TASK_STATE_TEXT = {0: "已领取", 1: "领取", 2: "去完成", 3: "未完成", 4: ""}
+POINTS_EXPIRING_NOTIFICATION_ID = "oclean_points_expiring"
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -90,6 +98,15 @@ class OcleanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.last_checkin_result: dict[str, Any] | None = None
         self.last_checkin_time: datetime | None = None
         self.last_checkin_error: str | None = None
+        # 积分任务自动领取状态：记录已领取成功的任务和失败重试时间
+        self._claim_attempt_date: date | None = None
+        self._claim_succeeded_today: set[str] = set()
+        self._claim_failed_until: dict[str, datetime] = {}
+        self.last_claim_results: list[dict[str, Any]] = []
+        self.last_claim_time: datetime | None = None
+        self.last_claim_error: str | None = None
+        # 过期积分提醒：只有内容变化时才更新持久化通知
+        self._due_notify_signature: str | None = None
         super().__init__(
             hass,
             _LOGGER,
@@ -109,6 +126,142 @@ class OcleanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     @property
     def auto_check_in(self) -> bool:
         return bool(self.entry.options.get(CONF_AUTO_CHECK_IN, DEFAULT_AUTO_CHECK_IN))
+
+    @property
+    def auto_claim_tasks(self) -> bool:
+        return bool(
+            self.entry.options.get(CONF_AUTO_CLAIM_TASKS, DEFAULT_AUTO_CLAIM_TASKS)
+        )
+
+    @staticmethod
+    def _normalize_task(task: dict[str, Any]) -> dict[str, Any]:
+        try:
+            state = int(task.get("state"))
+        except (TypeError, ValueError):
+            state = -1
+        try:
+            reward = int(float(task.get("rewardNum") or 0))
+        except (TypeError, ValueError):
+            reward = 0
+        return {
+            "id": str(task.get("id") or ""),
+            "title": task.get("title"),
+            "subtitle": task.get("subTitle"),
+            "description": task.get("describe"),
+            "reward": reward,
+            "state": state,
+            "state_text": TASK_STATE_TEXT.get(state, str(task.get("state"))),
+            "claimable": state == 1,
+            "rule_type": task.get("ruleType"),
+            "link": task.get("link"),
+            "jump_flag": task.get("jumpFlag"),
+            "icon": task.get("icon"),
+            "atday": task.get("atday"),
+            "total_day": task.get("totalDay"),
+        }
+
+    async def _async_claim_tasks(
+        self, tasks: list[dict[str, Any]], force: bool = False
+    ) -> list[dict[str, Any]]:
+        """领取所有 state==1（可领取）的任务奖励。"""
+        today = date.today()
+        if self._claim_attempt_date != today:
+            self._claim_attempt_date = today
+            self._claim_succeeded_today = set()
+            self._claim_failed_until = {}
+        claimed: list[dict[str, Any]] = []
+        for raw in tasks:
+            if not isinstance(raw, dict) or not raw.get("id"):
+                continue
+            try:
+                state = int(raw.get("state"))
+            except (TypeError, ValueError):
+                state = -1
+            if state != 1:
+                continue
+            task_id = str(raw.get("id"))
+            if task_id in self._claim_succeeded_today:
+                continue
+            failed_until = self._claim_failed_until.get(task_id)
+            if not force and failed_until is not None and dt_util.utcnow() < failed_until:
+                continue
+            try:
+                result = await self.api.async_claim_task(task_id)
+            except OcleanAuthError:
+                raise
+            except OcleanApiError as err:
+                self.last_claim_error = f"{raw.get('title') or task_id}: {err}"
+                self._claim_failed_until[task_id] = dt_util.utcnow() + timedelta(hours=1)
+                _LOGGER.warning("Oclean 领取任务积分失败 %s: %s", task_id, err)
+                continue
+            self._claim_failed_until.pop(task_id, None)
+            self._claim_succeeded_today.add(task_id)
+            self.last_claim_error = None
+            self.last_claim_time = dt_util.now()
+            record = {
+                "task_id": task_id,
+                "title": raw.get("title"),
+                "reward": raw.get("rewardNum"),
+                "text": (result or {}).get("text"),
+                "time": self.last_claim_time.isoformat(),
+            }
+            self.last_claim_results = ([record] + self.last_claim_results)[:10]
+            claimed.append(record)
+            _LOGGER.info("Oclean 任务领取成功: %s (%s)", raw.get("title"), record)
+            self.hass.bus.async_fire(
+                EVENT_TASK_CLAIM,
+                {
+                    "entry_id": self.entry.entry_id,
+                    "task_id": task_id,
+                    "title": raw.get("title"),
+                    "reward": raw.get("rewardNum"),
+                    "text": record["text"],
+                },
+            )
+        return claimed
+
+    async def async_trigger_claim_tasks(self) -> int:
+        """按钮调用：立即检查并领取所有可领取任务，返回成功领取数量。"""
+        try:
+            tasks = await self.api.async_get_task_list()
+        except OcleanApiError as err:
+            self.last_claim_error = str(err)
+            raise
+        claimed = await self._async_claim_tasks(tasks, force=True)
+        await self.async_refresh()
+        return len(claimed)
+
+    async def _async_update_expiring_notification(
+        self, due_items: list[dict[str, Any]], total: int
+    ) -> None:
+        """有积分即将过期时在 HA 里发一条持久化提示，内容不变则不重复更新。"""
+        signature = json.dumps(due_items, ensure_ascii=False, sort_keys=True)
+        if signature == self._due_notify_signature:
+            return
+        self._due_notify_signature = signature
+        from homeassistant.components import persistent_notification as pn
+
+        if not due_items or total <= 0:
+            pn.async_dismiss(self.hass, POINTS_EXPIRING_NOTIFICATION_ID)
+            return
+        lines = []
+        for item in due_items:
+            when = item.get("expiration_date") or item.get("expiration_time") or "未知日期"
+            line = f"- {when} 过期 {item.get('points', 0)} 分"
+            if item.get("days_left") is not None:
+                line += f"（还剩 {item['days_left']} 天）"
+            lines.append(line)
+        message = (
+            "欧可林积分快过期了，记得尽快使用：\n"
+            + "\n".join(lines)
+            + f"\n\n合计 {total} 分将在 {POINTS_EXPIRING_DAYS} 天内过期。"
+        )
+        pn.async_create(
+            self.hass,
+            message,
+            title="欧可林积分即将过期",
+            notification_id=POINTS_EXPIRING_NOTIFICATION_ID,
+        )
 
     def _should_attempt_checkin(self) -> bool:
         today = date.today()
@@ -206,6 +359,65 @@ class OcleanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         ):
             check_info = await self._async_do_checkin(check_info)
 
+        # 积分任务：拉取任务列表，自动领取所有可领取（state==1）的任务
+        tasks_raw: list[dict[str, Any]] = []
+        try:
+            tasks_raw = await self.api.async_get_task_list()
+        except OcleanAuthError as err:
+            raise UpdateFailed(f"Oclean 授权失效: {err}") from err
+        except OcleanApiError as err:
+            _LOGGER.debug("Oclean GetTaskList 失败: %s", err)
+
+        if tasks_raw and self.auto_claim_tasks:
+            claimed = await self._async_claim_tasks(tasks_raw)
+            if claimed:
+                try:
+                    tasks_raw = await self.api.async_get_task_list()
+                except OcleanApiError as err:
+                    _LOGGER.debug("领取后回读 GetTaskList 失败: %s", err)
+                try:
+                    points = await self.api.async_get_point_details() or {}
+                    user_points = points.get("userPoints")
+                except OcleanApiError as err:
+                    _LOGGER.debug("领取后回读 GetPointDetails 失败: %s", err)
+
+        tasks = [self._normalize_task(t) for t in tasks_raw]
+        claimable_tasks = [t for t in tasks if t["claimable"]]
+
+        # 即将过期积分（App 用 days=7）
+        due_raw: dict[str, Any] = {}
+        try:
+            due_raw = await self.api.async_get_be_due_points(POINTS_EXPIRING_DAYS) or {}
+        except OcleanAuthError as err:
+            raise UpdateFailed(f"Oclean 授权失效: {err}") from err
+        except OcleanApiError as err:
+            _LOGGER.debug("Oclean GetBeDuePoints 失败: %s", err)
+        due_items: list[dict[str, Any]] = []
+        for item in due_raw.get("items") or []:
+            if not isinstance(item, dict):
+                continue
+            exp_raw = item.get("expirationTime")
+            exp_dt = parse_record_date(exp_raw)
+            try:
+                pts = int(float(item.get("points") or 0))
+            except (TypeError, ValueError):
+                pts = 0
+            due_items.append(
+                {
+                    "expiration_time": exp_raw,
+                    "expiration_date": exp_dt.date().isoformat() if exp_dt else None,
+                    "points": pts,
+                    "days_left": (exp_dt.date() - date.today()).days if exp_dt else None,
+                }
+            )
+        due_items.sort(key=lambda x: (x.get("expiration_time") or "9999"))
+        points_expiring_total = sum(item["points"] for item in due_items)
+        nearest_due = due_items[0] if due_items else None
+        nearest_due_dt = (
+            parse_record_date(nearest_due.get("expiration_time")) if nearest_due else None
+        )
+        await self._async_update_expiring_notification(due_items, points_expiring_total)
+
         records = [r for r in records if r.get("date")]
         records.sort(key=lambda r: r.get("date") or "", reverse=True)
 
@@ -280,6 +492,18 @@ class OcleanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "checkin_last_time": self.last_checkin_time,
                 "checkin_last_error": self.last_checkin_error,
                 "user_points": user_points,
+                "tasks": tasks,
+                "tasks_total": len(tasks),
+                "tasks_claimable": len(claimable_tasks),
+                "tasks_claimable_list": claimable_tasks,
+                "task_last_results": self.last_claim_results,
+                "task_last_time": self.last_claim_time,
+                "task_last_error": self.last_claim_error,
+                "points_expiring_items": due_items,
+                "points_expiring_total": points_expiring_total,
+                "points_expiring_days": POINTS_EXPIRING_DAYS,
+                "points_nearest_expire_time": nearest_due_dt,
+                "points_nearest_expire_points": nearest_due.get("points") if nearest_due else None,
             }
         )
 

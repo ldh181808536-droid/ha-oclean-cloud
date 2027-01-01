@@ -11,6 +11,8 @@
 - 刷头已用天数、使用次数、剩余天数、是否该更换
 - 每次产生新刷牙记录时触发事件 `oclean_cloud_brush_record`，可直接用于自动化推送
 - 每日自动签到领积分：积分余额、连续签到天数、本周期已签到天数、今日签到可得积分、上次签到获得积分、今天是否已签到，以及「立即签到」按钮；每次签到成功触发事件 `oclean_cloud_check_in`
+- 积分任务自动领取：轮询时检查任务列表，发现「可领取」（state=1）的任务自动调用领取接口；提供「可领取任务数」「有可领取积分任务」实体和「立即领取任务」按钮，领取成功触发事件 `oclean_cloud_task_claim`
+- 积分过期提醒：读取 7 天内即将过期的积分（`即将过期积分`、`最近过期时间`、`最近过期积分`、`有积分即将过期`），有即将过期积分时在 HA 持久化通知里提示一次（内容变化才更新）
 
 ## 安装
 
@@ -32,7 +34,7 @@
 2. 从下拉列表里选择你的牙刷所在的分组（分组即欧可林家庭空间中的成员/设备槽位，
    括号里显示 7 日均分，便于辨认）
 
-选项里可以调整轮询间隔（默认 300 秒，最小 60 秒）和是否「每日自动签到」（默认开启）。
+选项里可以调整轮询间隔（默认 300 秒，最小 60 秒）、是否「每日自动签到」和是否「自动领取积分任务」（默认都开启）。
 
 ## 数据来源与限制
 
@@ -50,6 +52,9 @@
 | `mall/v1/CheckIn/GetCheckInfo` | GET | 签到日历：`isTodayCheckIn`、`dateNowIndex`、`counterCheckIn`、`spendPoints`、`canGetPoints`、`checkInInfos[{date,isChecked}]` |
 | `mall/v1/CheckIn/CheckIn` | POST | body `{"checkType":0,"whichDay":dateNowIndex}`；`checkType=0` 今日签到，`1` 为补签（消耗积分） |
 | `mall/v1/Point/GetPointDetails` | GET | `pageStart=1&pageSize=20`，返回 `userPoints` 积分余额 |
+| `Romap/v1/AppTask/GetTaskList` | GET | 任务列表 `taskList[]`，`state`：0=已领取 1=可领取 2=去完成 3=未完成，`rewardNum` 为奖励积分 |
+| `mall/v3/AppTask/GetTaskWords` | POST | 领取任务奖励，body `{"taskId": "<任务id>"}`（App 点「领取」调用的就是它） |
+| `mall/v1/Point/GetBeDuePoints` | GET | `pageStart=1&pageSize=20&days=7`，返回 `items[{expirationTime,points}]` 即将过期积分 |
 
 集成在每次轮询时读取签到日历，当天未签且开启「每日自动签到」时会自动调用签到接口；
 失败后 1 小时再重试，成功后不再重复调用。`whichDay` 取 `GetCheckInfo` 返回的 `dateNowIndex`
