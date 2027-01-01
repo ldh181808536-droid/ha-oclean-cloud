@@ -7,14 +7,18 @@ import json
 import logging
 from datetime import date, timedelta
 from typing import Any
+from urllib.parse import urlencode
 
 import aiohttp
 
 from .const import (
     API_BRUSH_DATA,
     API_BRUSH_HEAD,
+    API_CHECK_INFO,
+    API_CHECK_IN,
     API_FAMILY_SPACE,
     API_LOGIN,
+    API_POINT_DETAILS,
     API_REFRESH,
     API_WASH_HEAD_INFO,
     APP_VERSION,
@@ -213,6 +217,40 @@ class OcleanApi:
             )
         except OcleanApiError:
             return {}
+
+    # ------------------------------------------------------------------ 签到/积分
+    async def _get(self, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Authenticated GET with the same 4003 refresh-retry as _post."""
+        full = path
+        if params:
+            full = f"{path}?{urlencode({k: v for k, v in params.items() if v is not None})}"
+        data = await self._raw_get(full, bearer=self.access_token)
+        if data.get("state") is False and data.get("code") == CODE_TOKEN_INVALID:
+            _LOGGER.debug("Oclean token invalid on GET %s, refreshing", path)
+            await self.async_refresh_token()
+            data = await self._raw_get(full, bearer=self.access_token)
+        if data.get("state") is False:
+            raise OcleanApiError(f"{path} failed: {data.get('code')} {data.get('msg')}")
+        return data.get("data") or {}
+
+    async def async_get_check_info(self) -> dict[str, Any]:
+        """每日签到日历状态（mall/v1/CheckIn/GetCheckInfo）。"""
+        return await self._get(API_CHECK_INFO)
+
+    async def async_check_in(self, which_day: int, check_type: int = 0) -> dict[str, Any]:
+        """执行签到。
+
+        checkType=0 为今日签到（App 首页自动签到时同样传 0），
+        checkType=1 为补签（消耗积分）；whichDay 取 GetCheckInfo 的
+        dateNowIndex（App 主页面用的是 weekday-1，两者一致：周一=0 … 周日=6）。
+        """
+        return await self._post(
+            API_CHECK_IN, {"checkType": int(check_type), "whichDay": int(which_day)}
+        )
+
+    async def async_get_point_details(self) -> dict[str, Any]:
+        """积分余额与明细（mall/v1/Point/GetPointDetails）。"""
+        return await self._get(API_POINT_DETAILS, {"pageStart": 1, "pageSize": 20})
 
 
 def window_for_records(days_back: int = 7) -> tuple[date, date]:

@@ -33,7 +33,8 @@
       "init": {
         "title": "Oclean options",
         "data": {
-          "scan_interval": "Polling interval (seconds)"
+          "scan_interval": "Polling interval (seconds)",
+          "auto_check_in": "Daily auto check-in"
         }
       }
     }

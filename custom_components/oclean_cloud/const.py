@@ -13,6 +13,9 @@ API_FAMILY_SPACE = "Romap/v1/UserDeviceContoller/GetFamilySpace"
 API_BRUSH_DATA = "Romap/v1/UserDeviceContoller/GetBrushData"
 API_BRUSH_HEAD = "Romap/v1/UserDeviceContoller/GetBrushHead"
 API_WASH_HEAD_INFO = "Romap/v1/UserDeviceContoller/GetWashHeadInfo"
+API_CHECK_INFO = "mall/v1/CheckIn/GetCheckInfo"
+API_CHECK_IN = "mall/v1/CheckIn/CheckIn"
+API_POINT_DETAILS = "mall/v1/Point/GetPointDetails"
 
 CONF_PHONE = "phone"
 CONF_PASSWORD = "password"
@@ -31,3 +34,7 @@ BRUSH_HEAD_LIFE_DAYS = 90
 BRUSH_HEAD_LIFE_USES = 180
 
 EVENT_BRUSH_RECORD = "oclean_cloud_brush_record"
+EVENT_CHECK_IN = "oclean_cloud_check_in"
+
+CONF_AUTO_CHECK_IN = "auto_check_in"
+DEFAULT_AUTO_CHECK_IN = True

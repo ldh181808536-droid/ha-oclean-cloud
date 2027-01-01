@@ -10,6 +10,7 @@
 - 近 7 日均分与每日趋势（来自欧可林家庭空间）
 - 刷头已用天数、使用次数、剩余天数、是否该更换
 - 每次产生新刷牙记录时触发事件 `oclean_cloud_brush_record`，可直接用于自动化推送
+- 每日自动签到领积分：积分余额、连续签到天数、本周期已签到天数、今日签到可得积分、上次签到获得积分、今天是否已签到，以及「立即签到」按钮；每次签到成功触发事件 `oclean_cloud_check_in`
 
 ## 安装
 
@@ -31,7 +32,7 @@
 2. 从下拉列表里选择你的牙刷所在的分组（分组即欧可林家庭空间中的成员/设备槽位，
    括号里显示 7 日均分，便于辨认）
 
-选项里可以调整轮询间隔（默认 300 秒，最小 60 秒）。
+选项里可以调整轮询间隔（默认 300 秒，最小 60 秒）和是否「每日自动签到」（默认开启）。
 
 ## 数据来源与限制
 
@@ -39,6 +40,20 @@
 - 电量、当前工作模式、实时状态属于蓝牙本地特征值，云端不提供，因此本集成不包含这些实体；
   如需电量/实时模式，请另行使用蓝牙（HA 需要蓝牙适配器或 ESPHome 蓝牙代理）。
 - Access Token 失效（业务码 4003）时会自动刷新，刷新失败会用保存的账号密码重新登录。
+
+## 签到接口说明
+
+从 Oclean App 反编译得到的签到接口（`careapi.oclean.com`，需 Bearer token）：
+
+| 接口 | 方法 | 说明 |
+| --- | --- | --- |
+| `mall/v1/CheckIn/GetCheckInfo` | GET | 签到日历：`isTodayCheckIn`、`dateNowIndex`、`counterCheckIn`、`spendPoints`、`canGetPoints`、`checkInInfos[{date,isChecked}]` |
+| `mall/v1/CheckIn/CheckIn` | POST | body `{"checkType":0,"whichDay":dateNowIndex}`；`checkType=0` 今日签到，`1` 为补签（消耗积分） |
+| `mall/v1/Point/GetPointDetails` | GET | `pageStart=1&pageSize=20`，返回 `userPoints` 积分余额 |
+
+集成在每次轮询时读取签到日历，当天未签且开启「每日自动签到」时会自动调用签到接口；
+失败后 1 小时再重试，成功后不再重复调用。`whichDay` 取 `GetCheckInfo` 返回的 `dateNowIndex`
+（与 App 首页自动签到时用的 `weekday-1` 一致，周一=0 … 周日=6）。
 
 ## 事件
 

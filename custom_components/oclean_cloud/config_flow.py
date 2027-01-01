@@ -14,11 +14,13 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import OcleanApi, OcleanApiError, OcleanAuthError
 from .const import (
+    CONF_AUTO_CHECK_IN,
     CONF_DEVICE_MAC,
     CONF_DEVICE_NAME,
     CONF_GROUP_ID,
     CONF_PASSWORD,
     CONF_PHONE,
+    DEFAULT_AUTO_CHECK_IN,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
 )
@@ -159,6 +161,12 @@ class OcleanOptionsFlow(OptionsFlow):
                         "scan_interval", DEFAULT_SCAN_INTERVAL
                     ),
                 ): vol.All(vol.Coerce(int), vol.Range(min=60, max=3600)),
+                vol.Optional(
+                    CONF_AUTO_CHECK_IN,
+                    default=self.config_entry.options.get(
+                        CONF_AUTO_CHECK_IN, DEFAULT_AUTO_CHECK_IN
+                    ),
+                ): bool,
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema)

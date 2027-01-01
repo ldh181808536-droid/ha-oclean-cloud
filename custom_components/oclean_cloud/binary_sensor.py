@@ -40,6 +40,13 @@ BINARY_SENSORS: tuple[OcleanBinaryDescription, ...] = (
         icon="mdi:tooth-outline",
         value_fn=lambda d: int(d.get("today_count") or 0) > 0,
     ),
+    OcleanBinaryDescription(
+        key="checkin_done",
+        name="今天已签到",
+        device_class=BinarySensorDeviceClass.CONNECTIVITY,
+        icon="mdi:calendar-check-outline",
+        value_fn=lambda d: bool(d.get("checkin_today")),
+    ),
 )
 
 

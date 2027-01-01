@@ -126,6 +126,44 @@ SENSORS: tuple[OcleanSensorDescription, ...] = (
             BRUSH_HEAD_LIFE_DAYS - int(d.get("brush_head_days_used") or 0), 0
         ),
     ),
+    OcleanSensorDescription(
+        key="user_points",
+        translation_key="user_points",
+        name="积分余额",
+        icon="mdi:star-four-points",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.get("user_points"),
+    ),
+    OcleanSensorDescription(
+        key="checkin_streak",
+        translation_key="checkin_streak",
+        name="连续签到天数",
+        native_unit_of_measurement=UnitOfTime.DAYS,
+        icon="mdi:calendar-check",
+        value_fn=lambda d: d.get("checkin_streak"),
+    ),
+    OcleanSensorDescription(
+        key="checkin_days",
+        translation_key="checkin_days",
+        name="本周期已签到天数",
+        icon="mdi:calendar-month",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.get("checkin_days"),
+    ),
+    OcleanSensorDescription(
+        key="checkin_today_points",
+        translation_key="checkin_today_points",
+        name="今日签到可得积分",
+        icon="mdi:star-plus-outline",
+        value_fn=lambda d: d.get("checkin_can_get_points"),
+    ),
+    OcleanSensorDescription(
+        key="checkin_last_points",
+        translation_key="checkin_last_points",
+        name="上次签到获得积分",
+        icon="mdi:gift-outline",
+        value_fn=lambda d: (d.get("checkin_last_result") or {}).get("getPoints"),
+    ),
 )
 
 
@@ -188,5 +226,19 @@ class OcleanSensor(CoordinatorEntity[OcleanCoordinator], SensorEntity):
             return {
                 "replace_count": data.get("brush_head_replace_count"),
                 "life_days": BRUSH_HEAD_LIFE_DAYS,
+            }
+        if self.entity_description.key == "user_points":
+            last = data.get("checkin_last_result") or {}
+            return {
+                "last_check_in": data.get("checkin_last_time"),
+                "last_get_points": last.get("getPoints"),
+                "last_extra_points": last.get("extraPoints"),
+                "last_continue_days": last.get("continueDays"),
+                "last_copywriting": last.get("copywriting"),
+                "last_error": data.get("checkin_last_error"),
+                "calendar": data.get("checkin_calendar"),
+                "checkin_spend_points": data.get("checkin_spend_points"),
+                "cycle_days": data.get("checkin_cycle_days"),
+                "max_days": data.get("checkin_max_days"),
             }
         return None
