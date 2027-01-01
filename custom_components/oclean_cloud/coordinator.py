@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import random
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -23,12 +24,13 @@ from .const import (
     CONF_REFRESH_TOKEN,
     DEFAULT_AUTO_CHECK_IN,
     DEFAULT_AUTO_CLAIM_TASKS,
-    DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     EVENT_BRUSH_RECORD,
     EVENT_CHECK_IN,
     EVENT_TASK_CLAIM,
     POINTS_EXPIRING_DAYS,
+    POLL_MAX_SECONDS,
+    POLL_MIN_SECONDS,
 )
 
 TASK_STATE_TEXT = {0: "已领取", 1: "领取", 2: "去完成", 3: "未完成", 4: ""}
@@ -111,10 +113,13 @@ class OcleanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             hass,
             _LOGGER,
             name=DOMAIN,
-            update_interval=timedelta(
-                seconds=int(entry.options.get("scan_interval", DEFAULT_SCAN_INTERVAL))
-            ),
+            update_interval=self._next_poll_interval(),
         )
+
+    @staticmethod
+    def _next_poll_interval() -> timedelta:
+        """1~2 小时之间随机取一个轮询间隔。"""
+        return timedelta(seconds=random.randint(POLL_MIN_SECONDS, POLL_MAX_SECONDS))
 
     async def _persist_tokens(self) -> None:
         new_data = dict(self.entry.data)
@@ -531,4 +536,9 @@ class OcleanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if rid:
                 self._seen_ids.add(rid)
         self._first_refresh_done = True
+        # 下一次轮询在 1~2 小时内随机
+        self.update_interval = self._next_poll_interval()
+        _LOGGER.debug(
+            "Oclean 下次轮询间隔: %.0f 秒", self.update_interval.total_seconds()
+        )
         return data

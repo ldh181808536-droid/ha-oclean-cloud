@@ -31,7 +31,10 @@ CONF_IS_GROUP_LEAD = "is_group_lead"
 CONF_ACCESS_TOKEN = "access_token"
 CONF_REFRESH_TOKEN = "refresh_token"
 
-DEFAULT_SCAN_INTERVAL = 300  # seconds
+DEFAULT_SCAN_INTERVAL = 300  # seconds (legacy option, kept for compatibility)
+# 轮询间隔：每次刷新后在 1~2 小时之间随机取一个值，避免固定频率请求云端
+POLL_MIN_SECONDS = 3600
+POLL_MAX_SECONDS = 7200
 
 # Oclean recommends replacing the brush head every 90 days
 BRUSH_HEAD_LIFE_DAYS = 90

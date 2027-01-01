@@ -23,7 +23,6 @@ from .const import (
     CONF_PHONE,
     DEFAULT_AUTO_CHECK_IN,
     DEFAULT_AUTO_CLAIM_TASKS,
-    DEFAULT_SCAN_INTERVAL,
     DOMAIN,
 )
 
@@ -157,12 +156,6 @@ class OcleanOptionsFlow(OptionsFlow):
             return self.async_create_entry(title="", data=user_input)
         schema = vol.Schema(
             {
-                vol.Optional(
-                    "scan_interval",
-                    default=self.config_entry.options.get(
-                        "scan_interval", DEFAULT_SCAN_INTERVAL
-                    ),
-                ): vol.All(vol.Coerce(int), vol.Range(min=60, max=3600)),
                 vol.Optional(
                     CONF_AUTO_CHECK_IN,
                     default=self.config_entry.options.get(
