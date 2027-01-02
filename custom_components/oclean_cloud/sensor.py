@@ -30,6 +30,25 @@ class OcleanSensorDescription(SensorEntityDescription):
     value_fn: Callable[[dict[str, Any]], Any]
 
 
+def _score_value(value: Any) -> int | float | None:
+    """Return the Oclean 0-100 brush score without a percent unit."""
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return int(number) if number.is_integer() else round(number, 1)
+
+
+def _last_checkin_points(data: dict[str, Any]) -> Any:
+    """Return the latest check-in reward from live state or cloud point details."""
+    last = data.get("checkin_last_result") or {}
+    if last.get("getPoints") is not None:
+        return last.get("getPoints")
+    return data.get("last_checkin_points")
+
+
 SENSORS: tuple[OcleanSensorDescription, ...] = (
     OcleanSensorDescription(
         key="last_brush",
@@ -42,10 +61,11 @@ SENSORS: tuple[OcleanSensorDescription, ...] = (
         key="last_score",
         translation_key="last_score",
         name="最近刷牙评分",
-        native_unit_of_measurement=PERCENTAGE,
+        native_unit_of_measurement="分",
+        suggested_display_precision=0,
         state_class=SensorStateClass.MEASUREMENT,
         icon="mdi:star-circle",
-        value_fn=lambda d: d.get("last_score"),
+        value_fn=lambda d: _score_value(d.get("last_score")),
     ),
     OcleanSensorDescription(
         key="last_duration",
@@ -86,10 +106,11 @@ SENSORS: tuple[OcleanSensorDescription, ...] = (
         key="week_avg",
         translation_key="week_avg",
         name="近7日均分",
-        native_unit_of_measurement=PERCENTAGE,
+        native_unit_of_measurement="分",
+        suggested_display_precision=0,
         state_class=SensorStateClass.MEASUREMENT,
         icon="mdi:chart-line",
-        value_fn=lambda d: d.get("group_seven_avg") or d.get("week_avg"),
+        value_fn=lambda d: _score_value(d.get("group_seven_avg") or d.get("week_avg")),
     ),
     OcleanSensorDescription(
         key="week_count",
@@ -162,7 +183,25 @@ SENSORS: tuple[OcleanSensorDescription, ...] = (
         translation_key="checkin_last_points",
         name="上次签到获得积分",
         icon="mdi:gift-outline",
-        value_fn=lambda d: (d.get("checkin_last_result") or {}).get("getPoints"),
+        value_fn=_last_checkin_points,
+    ),
+    OcleanSensorDescription(
+        key="today_task_count",
+        translation_key="today_task_count",
+        name="今日已领任务",
+        native_unit_of_measurement="个",
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:clipboard-check",
+        value_fn=lambda d: int(d.get("today_task_count") or 0),
+    ),
+    OcleanSensorDescription(
+        key="today_task_points",
+        translation_key="today_task_points",
+        name="今日任务积分",
+        native_unit_of_measurement="分",
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:star-plus-outline",
+        value_fn=lambda d: int(d.get("today_task_points") or 0),
     ),
     OcleanSensorDescription(
         key="tasks_claimable",
@@ -261,9 +300,12 @@ class OcleanSensor(CoordinatorEntity[OcleanCoordinator], SensorEntity):
             }
         if self.entity_description.key == "user_points":
             last = data.get("checkin_last_result") or {}
+            last_get_points = last.get("getPoints")
+            if last_get_points is None:
+                last_get_points = data.get("last_checkin_points")
             return {
                 "last_check_in": data.get("checkin_last_time"),
-                "last_get_points": last.get("getPoints"),
+                "last_get_points": last_get_points,
                 "last_extra_points": last.get("extraPoints"),
                 "last_continue_days": last.get("continueDays"),
                 "last_copywriting": last.get("copywriting"),
@@ -273,6 +315,16 @@ class OcleanSensor(CoordinatorEntity[OcleanCoordinator], SensorEntity):
                 "cycle_days": data.get("checkin_cycle_days"),
                 "max_days": data.get("checkin_max_days"),
                 "expiring_points": data.get("points_expiring_total"),
+            }
+        if self.entity_description.key in ("today_task_count", "today_task_points"):
+            return {
+                "date": data.get("points_today_date"),
+                "today_task_count": data.get("today_task_count", 0),
+                "today_task_points": data.get("today_task_points", 0),
+                "today_task_items": data.get("today_task_items") or [],
+                "today_checkin_points": data.get("today_checkin_points", 0),
+                "today_points_total": data.get("today_points_total", 0),
+                "points_error": data.get("points_details_error"),
             }
         if self.entity_description.key == "tasks_claimable":
             return {

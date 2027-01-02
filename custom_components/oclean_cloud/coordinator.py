@@ -84,6 +84,84 @@ def parse_time12(value: str | None) -> dict[str, Any]:
     }
 
 
+def parse_points_summary(
+    points_data: dict[str, Any] | None, today: date
+) -> dict[str, Any]:
+    """Extract today's task rewards and check-in points from GetPointDetails.
+
+    The mobile app's point ledger groups entries by date and describes each
+    change (for example ``每日刷牙`` +30 and ``每日签到`` +50).  Reading that
+    ledger keeps the card accurate even after Home Assistant restarts.
+    """
+    groups = ((points_data or {}).get("details") or {}).get("items") or []
+    entries: list[dict[str, Any]] = []
+    for group in groups:
+        if not isinstance(group, dict):
+            continue
+        group_date = str(group.get("date") or "")
+        for item in group.get("details") or []:
+            if not isinstance(item, dict):
+                continue
+            title = str(item.get("describe") or "").strip()
+            timestamp = str(item.get("date") or "")
+            entry_date = group_date or (timestamp.split(" ")[0] if timestamp else "")
+            try:
+                increased = max(int(float(item.get("increased") or 0)), 0)
+            except (TypeError, ValueError):
+                increased = 0
+            try:
+                reduced = max(int(float(item.get("reduced") or 0)), 0)
+            except (TypeError, ValueError):
+                reduced = 0
+            is_checkin = "签到" in title or "补签" in title
+            entries.append(
+                {
+                    "date": entry_date,
+                    "title": title,
+                    "time": timestamp.split(" ")[-1] if " " in timestamp else timestamp,
+                    "timestamp": timestamp,
+                    "points": increased,
+                    "reduced": reduced,
+                    "exhibition": item.get("exhibition")
+                    or (f"+{increased}" if increased else f"-{reduced}"),
+                    "is_checkin": is_checkin,
+                }
+            )
+
+    today_iso = today.isoformat()
+    today_entries = [
+        entry
+        for entry in entries
+        if entry["date"] == today_iso and entry["points"] > 0
+    ]
+    task_entries = [entry for entry in today_entries if not entry["is_checkin"]]
+    checkin_entries = [entry for entry in today_entries if entry["is_checkin"]]
+    checkin_rewards = sorted(
+        (entry for entry in entries if entry["is_checkin"] and entry["points"] > 0),
+        key=lambda entry: entry["timestamp"],
+        reverse=True,
+    )
+    return {
+        "today_date": today_iso,
+        "today_task_items": [
+            {
+                "title": entry["title"],
+                "points": entry["points"],
+                "time": entry["time"],
+                "timestamp": entry["timestamp"],
+            }
+            for entry in task_entries
+        ],
+        "today_task_count": len(task_entries),
+        "today_task_points": sum(entry["points"] for entry in task_entries),
+        "today_checkin_points": sum(entry["points"] for entry in checkin_entries),
+        "today_points_total": sum(entry["points"] for entry in today_entries),
+        "last_checkin_points": (
+            checkin_rewards[0]["points"] if checkin_rewards else None
+        ),
+    }
+
+
 class OcleanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Poll the Oclean cloud for brush statistics."""
 
@@ -343,6 +421,8 @@ class OcleanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # 签到日历与积分余额：失败不影响刷牙数据
         check_info: dict[str, Any] = {}
         user_points = None
+        points_data: dict[str, Any] = {}
+        points_error: str | None = None
         try:
             check_info = await self.api.async_get_check_info() or {}
         except OcleanAuthError as err:
@@ -350,9 +430,10 @@ class OcleanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except OcleanApiError as err:
             _LOGGER.debug("Oclean GetCheckInfo 失败: %s", err)
         try:
-            points = await self.api.async_get_point_details() or {}
-            user_points = points.get("userPoints")
+            points_data = await self.api.async_get_point_details() or {}
+            user_points = points_data.get("userPoints")
         except OcleanApiError as err:
+            points_error = str(err)
             _LOGGER.debug("Oclean GetPointDetails 失败: %s", err)
 
         # 自动签到：当天还没签就调用签到接口
@@ -363,6 +444,14 @@ class OcleanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             and self._should_attempt_checkin()
         ):
             check_info = await self._async_do_checkin(check_info)
+            if self.last_checkin_error is None:
+                try:
+                    points_data = await self.api.async_get_point_details() or {}
+                    user_points = points_data.get("userPoints")
+                    points_error = None
+                except OcleanApiError as err:
+                    points_error = str(err)
+                    _LOGGER.debug("签到后回读 GetPointDetails 失败: %s", err)
 
         # 积分任务：拉取任务列表，自动领取所有可领取（state==1）的任务
         tasks_raw: list[dict[str, Any]] = []
@@ -381,9 +470,11 @@ class OcleanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 except OcleanApiError as err:
                     _LOGGER.debug("领取后回读 GetTaskList 失败: %s", err)
                 try:
-                    points = await self.api.async_get_point_details() or {}
-                    user_points = points.get("userPoints")
+                    points_data = await self.api.async_get_point_details() or {}
+                    user_points = points_data.get("userPoints")
+                    points_error = None
                 except OcleanApiError as err:
+                    points_error = str(err)
                     _LOGGER.debug("领取后回读 GetPointDetails 失败: %s", err)
 
         tasks = [self._normalize_task(t) for t in tasks_raw]
@@ -475,6 +566,8 @@ class OcleanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "records": records[:30],
         }
 
+        points_summary = parse_points_summary(points_data, date.today())
+
         check_calendar = (check_info or {}).get("checkInInfos") or []
         calendar = [
             {"date": r.get("date"), "checked": bool(r.get("isChecked"))}
@@ -496,7 +589,15 @@ class OcleanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "checkin_last_result": self.last_checkin_result,
                 "checkin_last_time": self.last_checkin_time,
                 "checkin_last_error": self.last_checkin_error,
+                "last_checkin_points": points_summary["last_checkin_points"],
                 "user_points": user_points,
+                "points_today_date": points_summary["today_date"],
+                "today_task_items": points_summary["today_task_items"],
+                "today_task_count": points_summary["today_task_count"],
+                "today_task_points": points_summary["today_task_points"],
+                "today_checkin_points": points_summary["today_checkin_points"],
+                "today_points_total": points_summary["today_points_total"],
+                "points_details_error": points_error,
                 "tasks": tasks,
                 "tasks_total": len(tasks),
                 "tasks_claimable": len(claimable_tasks),
